@@ -43,7 +43,7 @@ export default function SignupScreen({ navigation }) {
         password: password,
         options: {
           data: {
-            full_name: fullName,
+            display_name: fullName,
           }
         }
       });
@@ -51,6 +51,9 @@ export default function SignupScreen({ navigation }) {
       if (error) {
         Alert.alert('Signup Failed', error.message);
       } else {
+        // Profile will be created automatically by database trigger
+        console.log('User created successfully, profile should be created by trigger');
+
         Alert.alert(
           'Success!', 
           'Account created successfully! Please check your email to verify your account.',

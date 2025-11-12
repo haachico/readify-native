@@ -1,16 +1,20 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createStackNavigator } from '@react-navigation/stack';
 import { Ionicons } from '@expo/vector-icons';
-import HomeScreen from '../screens/HomeScreen';
+import FeedScreen from '../screens/FeedScreen';
+import CreatePostScreen from '../screens/CreatePostScreen';
+import { colors } from '../constants/theme';
 
 // TODO: Create these screens later
-// import FeedScreen from '../screens/FeedScreen';
 // import ExploreScreen from '../screens/ExploreScreen';
 // import ProfileScreen from '../screens/ProfileScreen';
 
 const Tab = createBottomTabNavigator();
+const Stack = createStackNavigator();
 
-export default function AppNavigator() {
+// Tab Navigator Component
+function TabNavigator() {
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -19,8 +23,6 @@ export default function AppNavigator() {
 
           if (route.name === 'Home') {
             iconName = focused ? 'home' : 'home-outline';
-          } else if (route.name === 'Feed') {
-            iconName = focused ? 'book' : 'book-outline';
           } else if (route.name === 'Explore') {
             iconName = focused ? 'search' : 'search-outline';
           } else if (route.name === 'Profile') {
@@ -29,29 +31,22 @@ export default function AppNavigator() {
 
           return <Ionicons name={iconName} size={size} color={color} />;
         },
-        tabBarActiveTintColor: '#3498db',
-        tabBarInactiveTintColor: '#95a5a6',
-        headerStyle: {
-          backgroundColor: '#3498db',
+        tabBarActiveTintColor: colors.accent,
+        tabBarInactiveTintColor: colors.textSecondary,
+        tabBarStyle: {
+          backgroundColor: colors.secondary,
+          borderTopColor: colors.border,
         },
-        headerTintColor: '#fff',
-        headerTitleStyle: {
-          fontWeight: 'bold',
-        },
+        headerShown: false, // We'll handle headers in individual screens
       })}
     >
       <Tab.Screen 
         name="Home" 
-        component={HomeScreen}
-        options={{ title: 'Readify' }}
+        component={FeedScreen}
+        options={{ title: 'Readify Feed' }}
       />
       
       {/* TODO: Uncomment these when screens are created
-      <Tab.Screen 
-        name="Feed" 
-        component={FeedScreen}
-        options={{ title: 'Reading Feed' }}
-      />
       <Tab.Screen 
         name="Explore" 
         component={ExploreScreen}
@@ -64,5 +59,64 @@ export default function AppNavigator() {
       />
       */}
     </Tab.Navigator>
+  );
+}
+
+// Main App Navigator with Stack + Tabs
+export default function AppNavigator() {
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      {/* Main app with tabs */}
+      <Stack.Screen name="MainTabs" component={TabNavigator} />
+      
+      {/* Standalone screens (no tabs visible) */}
+      <Stack.Screen 
+        name="CreatePost" 
+        component={CreatePostScreen}
+        options={{ 
+          headerShown: true,
+          headerStyle: { backgroundColor: colors.secondary },
+          headerTintColor: colors.textPrimary,
+          title: 'Create Post',
+          headerTitleStyle: {
+            fontWeight: 'bold',
+            fontSize: 18,
+          }
+        }}
+      />
+      
+      {/* TODO: Uncomment when screens are created
+      <Stack.Screen 
+        name="PostDetails" 
+        component={PostDetailsScreen}
+        options={{ 
+          headerShown: true,
+          headerStyle: { backgroundColor: colors.secondary },
+          headerTintColor: colors.textPrimary,
+          title: 'Post Details' 
+        }}
+      />
+      <Stack.Screen 
+        name="EditProfile" 
+        component={EditProfileScreen}
+        options={{ 
+          headerShown: true,
+          headerStyle: { backgroundColor: colors.secondary },
+          headerTintColor: colors.textPrimary,
+          title: 'Edit Profile' 
+        }}
+      />
+      <Stack.Screen 
+        name="Settings" 
+        component={SettingsScreen}
+        options={{ 
+          headerShown: true,
+          headerStyle: { backgroundColor: colors.secondary },
+          headerTintColor: colors.textPrimary,
+          title: 'Settings' 
+        }}
+      />
+      */}
+    </Stack.Navigator>
   );
 }
