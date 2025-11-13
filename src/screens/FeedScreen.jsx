@@ -19,17 +19,90 @@ export default function FeedScreen({ navigation }) {
   const [posts, setPosts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [displayName, setDisplayName] = useState({});
+  const [selectedPostId, setSelectedPostId] = useState(null);
+
+  console.log({user})
+
+  // Debug function to check profiles table
+  const checkProfiles = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*');
+      
+      console.log('Profiles data:', data);
+      console.log('Profiles error:', error);
+      if (data) {
+        let displayName = data.find(el => el.id === user.id)?.display_name;
+        setDisplayName(displayName);
+        console.log('Current user display name:', displayName);
+      }
+    } catch (err) {
+      console.log('Profiles table error:', err);
+    }
+  };
 
   const fetchAllPosts = async () => {
     try {
-      // Just fetch posts for now - simple and reliable
-      const { data, error } = await supabase
+      console.log('Fetching posts...');
+      
+      // Fetch posts
+      const { data: postsData, error: postsError } = await supabase
         .from('posts')
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (error) throw error;
-      setPosts(data || []);
+      if (postsError) {
+        console.error('Posts error:', postsError);
+        throw postsError;
+      }
+      
+      console.log('Posts data:', postsData);
+
+      // Fetch profiles separately
+      const { data: profilesData, error: profilesError } = await supabase
+        .from('profiles')
+        .select('id, display_name, username, avatar_url');
+
+      if (profilesError) {
+        console.error('Profiles error:', profilesError);
+        // If profiles fails, just use posts without names
+        setPosts(postsData || []);
+        return;
+      }
+
+      // Fetch likes data
+      const { data: likesData, error: likesError } = await supabase
+        .from('likes')
+        .select('post_id, user_id');
+
+      if (likesError) {
+        console.error('Likes error:', likesError);
+      }
+
+      console.log('Profiles data in fetch:', profilesData);
+      console.log('Likes data:', likesData);
+
+      // Join posts with profiles and likes
+      const postsWithData = postsData.map(post => {
+        const profile = profilesData.find(p => p.id === post.user_id);
+        
+        // Calculate like count and user like status
+        const postLikes = likesData ? likesData.filter(like => like.post_id === post.id) : [];
+        const like_count = postLikes.length;
+        const isLiked = postLikes.some(like => like.user_id === user.id);
+        
+        return {
+          ...post,
+          profile: profile,
+          like_count: like_count,
+          isLiked: isLiked
+        };
+      });
+
+      console.log('Final posts with all data:', postsWithData);
+      setPosts(postsWithData || []);
     } catch (error) {
       console.error('Error fetching posts:', error);
     } finally {
@@ -44,12 +117,16 @@ export default function FeedScreen({ navigation }) {
   };
 
   useEffect(() => {
+    checkProfiles(); // Debug profiles first
     fetchAllPosts();
     
-    // Optional: Set up real-time updates
+    // Set up real-time updates for posts and likes
     const subscription = supabase
-      .channel('posts')
+      .channel('posts_and_likes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, () => {
+        fetchAllPosts();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'likes' }, () => {
         fetchAllPosts();
       })
       .subscribe();
@@ -84,8 +161,79 @@ export default function FeedScreen({ navigation }) {
     return `${diffInDays}d ago`;
   };
 
+  const handlePostOptionsPress = (postId) => {
+    setSelectedPostId(selectedPostId === postId ? null : postId);
+  };
+
+  const handleEditPost = (postId) => {
+    setSelectedPostId(null);
+    // TODO: Navigate to edit screen
+    Alert.alert('Edit Post', 'Edit functionality coming soon!');
+  };
+
+  const handleDeletePost = (postId) => {
+    setSelectedPostId(null);
+    // TODO: Implement delete functionality
+    Alert.alert('Delete Post', 'Delete functionality coming soon!');
+  };
+
+  const closePostOptions = () => {
+    setSelectedPostId(null);
+  };
+
+  const handleLikePress = async (postId) => {
+  try {
+    // Optimistic update - update UI immediately
+    setPosts(prevPosts => 
+      prevPosts.map(post => 
+        post.id === postId 
+          ? { ...post, isLiked: !post.isLiked, like_count: post.isLiked ? post.like_count - 1 : post.like_count + 1 }
+          : post
+      )
+    );
+
+    // Then sync with database
+    const { data: existingLike, error: checkError } = await supabase
+      .from('likes')
+      .select('id')
+      .eq('post_id', postId)
+      .eq('user_id', user.id)
+      .single();
+
+    if (checkError && checkError.code !== 'PGRST116') {
+      throw checkError;
+    }
+
+    if (existingLike) {
+      // Unlike
+      await supabase
+        .from('likes')
+        .delete()
+        .eq('post_id', postId)
+        .eq('user_id', user.id);
+    } else {
+      // Like
+      await supabase
+        .from('likes')
+        .insert([{
+          post_id: postId,
+          user_id: user.id
+        }]);
+    }
+
+    // Fetch fresh data to ensure accuracy
+    fetchAllPosts();
+    
+  } catch (error) {
+    console.error('Error handling like:', error);
+    // Revert optimistic update on error
+    fetchAllPosts();
+    Alert.alert('Error', 'Failed to update like. Please try again.');
+  }
+};
+
   if (isLoading) {
-    return (
+    return (  
       <View style={[styles.container, styles.centered]}>
         <Text style={styles.loadingText}>Loading feed...</Text>
       </View>
@@ -99,7 +247,7 @@ export default function FeedScreen({ navigation }) {
         <View style={styles.headerContent}>
           <View>
             <Text style={styles.title}>Readify</Text>
-            <Text style={styles.subtitle}>Welcome back, {user?.email}!</Text>
+            <Text style={styles.subtitle}>Welcome back, {displayName}!</Text>
           </View>
           <TouchableOpacity onPress={handleSignOut} style={styles.signOutIcon}>
             <Ionicons name="log-out-outline" size={24} color={colors.textSecondary} />
@@ -112,6 +260,7 @@ export default function FeedScreen({ navigation }) {
         refreshControl={
           <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />
         }
+        onTouchStart={closePostOptions}
       >
         {posts.length === 0 ? (
           <View style={styles.emptyFeed}>
@@ -135,13 +284,42 @@ export default function FeedScreen({ navigation }) {
                     <Ionicons name="person" size={20} color={colors.textSecondary} />
                   </View>
                   <View>
-                    <Text style={styles.username}>Reader #{post.user_id.slice(-4)}</Text>
+                    <Text style={styles.username}>
+                      {post.profile?.display_name || post.profile?.username || `Reader #${post.user_id.slice(-4)}`}
+                    </Text>
                     <Text style={styles.timestamp}>{formatTimeAgo(post.created_at)}</Text>
                   </View>
                 </View>
-                <TouchableOpacity style={styles.postOptions}>
-                  <Ionicons name="ellipsis-horizontal" size={20} color={colors.textSecondary} />
-                </TouchableOpacity>
+                {post.user_id === user.id && (
+                  <View style={styles.postOptionsContainer}>
+                    <TouchableOpacity 
+                      style={styles.postOptions}
+                      onPress={() => handlePostOptionsPress(post.id)}
+                    >
+                      <Ionicons name="ellipsis-horizontal" size={20} color={colors.textSecondary} />
+                    </TouchableOpacity>
+                    
+                    {selectedPostId === post.id && (
+                      <View style={styles.postOptionsMenu}>
+                        <TouchableOpacity 
+                          style={styles.menuOption}
+                          onPress={() => handleEditPost(post.id)}
+                        >
+                          <Ionicons name="create-outline" size={16} color={colors.textPrimary} />
+                          <Text style={styles.menuOptionText}>Edit Post</Text>
+                        </TouchableOpacity>
+                        
+                        <TouchableOpacity 
+                          style={styles.menuOption}
+                          onPress={() => handleDeletePost(post.id)}
+                        >
+                          <Ionicons name="trash-outline" size={16} color="#e74c3c" />
+                          <Text style={[styles.menuOptionText, {color: "#e74c3c"}]}>Delete Post</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                )}
               </View>
 
               {/* Post Content */}
@@ -156,9 +334,15 @@ export default function FeedScreen({ navigation }) {
 
               {/* Post Actions */}
               <View style={styles.postActions}>
-                <TouchableOpacity style={styles.actionButton}>
-                  <Ionicons name="heart-outline" size={20} color={colors.textSecondary} />
-                  <Text style={styles.actionText}>Like</Text>
+                <TouchableOpacity style={styles.actionButton} onPress={() => handleLikePress(post.id)}>
+                  <Ionicons 
+                    name={post.isLiked ? "heart" : "heart-outline"} 
+                    size={20} 
+                    color={post.isLiked ? "#e74c3c" : colors.textSecondary} 
+                  />
+                  <Text style={[styles.actionText, post.isLiked && {color: "#e74c3c"}]}>
+                    {post.like_count || 0} {post.like_count === 1 ? 'Like' : 'Likes'}
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.actionButton}>
                   <Ionicons name="chatbubble-outline" size={20} color={colors.textSecondary} />
@@ -314,8 +498,47 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   
+  postOptionsContainer: {
+    position: 'relative',
+  },
+  
   postOptions: {
     padding: spacing.sm,
+  },
+  
+  postOptionsMenu: {
+    position: 'absolute',
+    top: '100%',
+    right: 0,
+    backgroundColor: colors.secondary,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: colors.primary,
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 5,
+    zIndex: 1000,
+    minWidth: 120,
+  },
+  
+  menuOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  
+  menuOptionText: {
+    marginLeft: spacing.sm,
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    fontWeight: fontWeight.medium,
   },
   
   postContent: {
@@ -334,10 +557,12 @@ const styles = StyleSheet.create({
   
   postActions: {
     flexDirection: 'row',
+    justifyContent: 'center',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderTopWidth: 1,
     borderTopColor: colors.border,
+    // backgroundColor: 'yellow'
   },
   
   actionButton: {
@@ -345,7 +570,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    marginRight: spacing.lg,
+    marginRight: spacing.sm,
+    // backgroundColor: 'red'
   },
   
   actionText: {
